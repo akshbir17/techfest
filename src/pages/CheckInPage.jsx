@@ -66,6 +66,8 @@ const CheckInPage = () => {
   // Local test QR helper state
   const [sampleQrUrl, setSampleQrUrl] = useState('');
   const [checkedInLocalMap, setCheckedInLocalMap] = useState({});
+  const [dbSyncWarning, setDbSyncWarning] = useState('');
+  const [isSyncingList, setIsSyncingList] = useState(false);
   const [verifiedHistory, setVerifiedHistory] = useState(() => {
     try {
       const saved = localStorage.getItem('spectrum_verified_checkins');
@@ -168,6 +170,13 @@ const CheckInPage = () => {
               ...prev,
               [data.record.uniqueId]: stampedAt,
             }));
+            if (data.persistedInDb === false) {
+              setDbSyncWarning(
+                'Saved on this device only. Add the checked_in_at column in Supabase to sync across all organizer phones.'
+              );
+            } else {
+              setDbSyncWarning('');
+            }
           }
           if (data.valid && data.record) {
             upsertVerifiedHistory(data.record, stampedAt);
@@ -261,22 +270,34 @@ const CheckInPage = () => {
     }
   }, [isUnlocked, searchParams, verifyPassPayload]);
 
-  // Sync checked-in list from server once unlocked (if DB column exists)
+  const fetchCheckedInList = useCallback(async () => {
+    if (!isUnlocked || !pin) return;
+    setIsSyncingList(true);
+    try {
+      const r = await fetch('/api/checkin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'list', pin }),
+      });
+      if (!r.ok) return;
+      const data = await r.json();
+      if (data?.records?.length) {
+        data.records.forEach((rec) => upsertVerifiedHistory(rec, rec.checkedInAt));
+      }
+    } catch {
+      // Ignore transient network errors during background sync
+    } finally {
+      setIsSyncingList(false);
+    }
+  }, [isUnlocked, pin, upsertVerifiedHistory]);
+
+  // Sync checked-in list from server once unlocked and poll every 6s for multi-device sync
   useEffect(() => {
     if (!isUnlocked || !pin) return;
-    fetch('/api/checkin', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'list', pin }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.records?.length) {
-          data.records.forEach((rec) => upsertVerifiedHistory(rec, rec.checkedInAt));
-        }
-      })
-      .catch(() => {});
-  }, [isUnlocked, pin, upsertVerifiedHistory]);
+    fetchCheckedInList();
+    const intervalId = setInterval(fetchCheckedInList, 6000);
+    return () => clearInterval(intervalId);
+  }, [isUnlocked, pin, fetchCheckedInList]);
 
   // Cleanup camera on unmount
   useEffect(() => {
@@ -1055,27 +1076,67 @@ const CheckInPage = () => {
             </h2>
           </div>
 
-          {verifiedHistory.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={() => {
-                setVerifiedHistory([]);
-                localStorage.removeItem('spectrum_verified_checkins');
-              }}
+              onClick={fetchCheckedInList}
+              disabled={isSyncingList}
               style={{
-                background: 'transparent',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                background: 'rgba(255, 255, 255, 0.05)',
                 border: '1px solid rgba(244, 234, 204, 0.2)',
                 borderRadius: '4px',
-                color: 'rgba(244, 234, 204, 0.65)',
+                color: 'rgba(244, 234, 204, 0.85)',
                 fontSize: '0.68rem',
                 padding: '0.25rem 0.55rem',
                 cursor: 'pointer',
               }}
             >
-              Clear List
+              <RefreshCw size={11} style={{ animation: isSyncingList ? 'spin 1s linear infinite' : 'none' }} />
+              <span>{isSyncingList ? 'Syncing' : 'Sync'}</span>
             </button>
-          )}
+
+            {verifiedHistory.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVerifiedHistory([]);
+                  localStorage.removeItem('spectrum_verified_checkins');
+                }}
+                style={{
+                  background: 'transparent',
+                  border: '1px solid rgba(244, 234, 204, 0.2)',
+                  borderRadius: '4px',
+                  color: 'rgba(244, 234, 204, 0.65)',
+                  fontSize: '0.68rem',
+                  padding: '0.25rem 0.55rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Clear List
+              </button>
+            )}
+          </div>
         </div>
+
+        {dbSyncWarning && (
+          <div
+            style={{
+              marginBottom: '0.75rem',
+              padding: '0.6rem 0.8rem',
+              borderRadius: '6px',
+              background: 'rgba(245, 158, 11, 0.12)',
+              border: '1px solid rgba(245, 158, 11, 0.45)',
+              color: '#fbbf24',
+              fontSize: '0.76rem',
+              lineHeight: 1.45,
+            }}
+          >
+            {dbSyncWarning}
+          </div>
+        )}
 
         {verifiedHistory.length === 0 ? (
           <p style={{ margin: 0, fontSize: '0.82rem', color: 'rgba(244, 234, 204, 0.58)', textAlign: 'center', padding: '0.6rem 0' }}>
