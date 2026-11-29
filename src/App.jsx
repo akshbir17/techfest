@@ -7,6 +7,7 @@ import Background from './components/Background';
 import HomePage from './pages/HomePage';
 import EventsPage from './pages/EventsPage';
 import RegistrationSuccessPage from './pages/RegistrationSuccessPage';
+import CheckInPage from './pages/CheckInPage';
 import CrimsonChat from './components/CrimsonChat';
 import FindPassModal from './components/FindPassModal';
 import ShareModal from './components/ShareModal';
@@ -60,7 +61,9 @@ function NotFoundPage() {
 
 function App() {
   const isSuccessRoute =
-    typeof window !== 'undefined' && window.location.pathname.includes('/registration-success');
+    typeof window !== 'undefined' &&
+    (window.location.pathname.includes('/registration-success') ||
+      window.location.pathname.includes('/checkin'));
   const [loading, setLoading] = useState(!isSuccessRoute);
 
   useEffect(() => {
@@ -106,6 +109,7 @@ function App() {
           <Route path="/find-pass" element={<HomePage />} />
           <Route path="/events" element={<EventsPage />} />
           <Route path="/registration-success" element={<RegistrationSuccessPage />} />
+          <Route path="/checkin" element={<CheckInPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
 

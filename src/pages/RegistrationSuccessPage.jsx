@@ -16,8 +16,11 @@ import {
   Loader2,
   ShieldAlert,
   MessageCircle,
+  QrCode,
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
+import QRCode from 'qrcode';
+import { buildPassQrUrl } from '../utils/qrPass';
 
 const RegistrationSuccessPage = () => {
   const [searchParams] = useSearchParams();
@@ -67,6 +70,30 @@ const RegistrationSuccessPage = () => {
           : `SPEC-${eventPrefix}-PASS`);
   const [copiedKey, setCopiedKey] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+
+  useEffect(() => {
+    if (verificationStatus !== 'verified' || !orderId || orderId === 'N/A') return;
+    let active = true;
+    const qrPayload = buildPassQrUrl({
+      orderId,
+      paymentId: paymentId !== 'N/A' ? paymentId : '',
+      uniqueId: uniqueRegId,
+      token: passToken,
+    });
+    QRCode.toDataURL(qrPayload, {
+      width: 280,
+      margin: 2,
+      color: { dark: '#080808', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch((err) => console.warn('QR generation error:', err));
+    return () => {
+      active = false;
+    };
+  }, [verificationStatus, orderId, paymentId, uniqueRegId, passToken]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -81,6 +108,21 @@ const RegistrationSuccessPage = () => {
     let cancelled = false;
     async function verifyPass() {
       if (!queryOrderId || !queryPaymentId) {
+        return;
+      }
+
+      if (import.meta.env.DEV && queryOrderId === 'order_local_demo_001') {
+        setVerifiedReg({
+          orderId: 'order_local_demo_001',
+          paymentId: 'pay_local_demo_001',
+          uniqueId: 'SPEC-24HO-TEST01',
+          eventName: '24-Hour Hackathon',
+          participantName: 'Demo Team Lead',
+          teamName: 'CyberKnights (Local Demo)',
+          theme: 'Open Innovation',
+          amount: 500,
+        });
+        setVerificationStatus('verified');
         return;
       }
 
@@ -140,7 +182,7 @@ const RegistrationSuccessPage = () => {
   // Primary: #B5122A · Secondary: #090909 · Accent: #E31B3F
   // Background: #101014 · Text: #FFFFFF & #BFC0C5
   // ═══════════════════════════════════════════════════════════════════════
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
     setIsDownloading(true);
     try {
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -256,6 +298,37 @@ const RegistrationSuccessPage = () => {
       doc.setFontSize(8.5);
       doc.setTextColor(191, 192, 197);
       doc.text('Guru Nanak Dev Engineering College (GNDEC), Bidar, Karnataka', m, 32);
+
+      // Center-Right: Scannable Entry QR Code inside Header
+      try {
+        const pdfQrUrl = buildPassQrUrl({
+          orderId,
+          paymentId: paymentId !== 'N/A' ? paymentId : '',
+          uniqueId: uniqueRegId,
+          token: passToken,
+        });
+        const pdfQrImg =
+          qrDataUrl ||
+          (await QRCode.toDataURL(pdfQrUrl, {
+            width: 260,
+            margin: 1,
+            color: { dark: '#080808', light: '#FFFFFF' },
+          }));
+        const qrBoxSize = 25;
+        const qrX = 123;
+        const qrY = 9.5;
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(227, 27, 63);
+        doc.setLineWidth(0.4);
+        doc.roundedRect(qrX, qrY, qrBoxSize, qrBoxSize, 1.5, 1.5, 'FD');
+        doc.addImage(pdfQrImg, 'PNG', qrX + 1.2, qrY + 1.2, qrBoxSize - 2.4, qrBoxSize - 2.4);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(5.8);
+        doc.setTextColor(244, 234, 204);
+        doc.text('SCAN AT ENTRY', qrX + qrBoxSize / 2, qrY + qrBoxSize + 3.4, { align: 'center' });
+      } catch (qrErr) {
+        console.warn('PDF QR embed skipped:', qrErr);
+      }
 
       // Right Date Pill (#090909 dark with #E31B3F left accent)
       const dateW = 38;
@@ -1249,6 +1322,63 @@ const RegistrationSuccessPage = () => {
                 {uniqueRegId}
               </div>
             </div>
+
+            {/* Entry Verification QR Code */}
+            {qrDataUrl && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '1rem',
+                  flexWrap: 'wrap',
+                  background: 'rgba(255, 255, 255, 0.025)',
+                  border: '1px solid rgba(211, 47, 47, 0.4)',
+                  borderRadius: '8px',
+                  padding: '0.9rem 1.05rem',
+                }}
+              >
+                <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      fontSize: '0.72rem',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.1em',
+                      color: '#d32f2f',
+                      fontWeight: 800,
+                      fontFamily: 'var(--font-heading)',
+                      marginBottom: '0.3rem',
+                    }}
+                  >
+                    <QrCode size={14} /> Entry Verification QR
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.8rem', color: 'rgba(244, 234, 204, 0.78)', lineHeight: 1.45 }}>
+                    Present this QR code at the GNDEC Registration Desk. Organizers can scan it directly with any phone camera for instant check-in.
+                  </p>
+                </div>
+
+                <div
+                  style={{
+                    background: '#ffffff',
+                    padding: '0.45rem',
+                    borderRadius: '8px',
+                    border: '2px solid rgba(211, 47, 47, 0.7)',
+                    boxShadow: '0 4px 18px rgba(0, 0, 0, 0.55)',
+                    flexShrink: 0,
+                    margin: '0 auto',
+                  }}
+                >
+                  <img
+                    src={qrDataUrl}
+                    alt={`Entry QR Pass for ${uniqueRegId}`}
+                    style={{ width: '112px', height: '112px', display: 'block' }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
         </motion.div>
