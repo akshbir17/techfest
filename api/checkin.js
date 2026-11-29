@@ -104,6 +104,20 @@ export default async function handler(req, res) {
       });
     }
 
+    if (action === 'clear_all') {
+      const supabaseClear = getSupabaseAdmin();
+      if (supabaseClear) {
+        const { error: clearErr } = await supabaseClear
+          .from('registrations')
+          .update({ checked_in_at: null })
+          .not('checked_in_at', 'is', null);
+        if (clearErr) {
+          console.warn('Clear checked_in_at warning:', clearErr.message);
+        }
+      }
+      return res.status(200).json({ cleared: true });
+    }
+
     if (!cleanOrderId && !cleanUniqueId && !cleanQuery) {
       return res.status(400).json({ valid: false, error: 'Missing QR pass data or search query.' });
     }

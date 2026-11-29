@@ -71,6 +71,7 @@ const RegistrationSuccessPage = () => {
   const [copiedKey, setCopiedKey] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [isQrExpanded, setIsQrExpanded] = useState(false);
 
   useEffect(() => {
     if (verificationStatus !== 'verified' || !orderId || orderId === 'N/A') return;
@@ -1360,7 +1361,10 @@ const RegistrationSuccessPage = () => {
                   </p>
                 </div>
 
-                <div
+                <button
+                  type="button"
+                  onClick={() => setIsQrExpanded(true)}
+                  title="Tap QR to enlarge"
                   style={{
                     background: '#ffffff',
                     padding: '0.45rem',
@@ -1369,6 +1373,11 @@ const RegistrationSuccessPage = () => {
                     boxShadow: '0 4px 18px rgba(0, 0, 0, 0.55)',
                     flexShrink: 0,
                     margin: '0 auto',
+                    cursor: 'zoom-in',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '0.2rem',
                   }}
                 >
                   <img
@@ -1376,7 +1385,79 @@ const RegistrationSuccessPage = () => {
                     alt={`Entry QR Pass for ${uniqueRegId}`}
                     style={{ width: '112px', height: '112px', display: 'block' }}
                   />
+                  <span style={{ fontSize: '0.6rem', fontWeight: 800, color: '#080808', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                    Tap to Enlarge
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {/* Fullscreen QR Lightbox Modal when clicked */}
+            {isQrExpanded && qrDataUrl && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Enlarged Entry QR Code"
+                onClick={() => setIsQrExpanded(false)}
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 99999,
+                  backgroundColor: 'rgba(5, 5, 5, 0.92)',
+                  backdropFilter: 'blur(8px)',
+                  WebkitBackdropFilter: 'blur(8px)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '1.5rem',
+                  cursor: 'zoom-out',
+                }}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    background: '#ffffff',
+                    padding: '1rem',
+                    borderRadius: '14px',
+                    border: '3px solid #d32f2f',
+                    boxShadow: '0 20px 50px rgba(0, 0, 0, 0.85), 0 0 35px rgba(211, 47, 47, 0.35)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '0.65rem',
+                    maxWidth: '90vw',
+                  }}
+                >
+                  <img
+                    src={qrDataUrl}
+                    alt={`Enlarged Entry QR Pass for ${uniqueRegId}`}
+                    style={{ width: 'min(72vw, 310px)', height: 'min(72vw, 310px)', display: 'block' }}
+                  />
+                  <div style={{ fontFamily: 'monospace', fontSize: '0.9rem', fontWeight: 800, color: '#080808', letterSpacing: '0.08em' }}>
+                    {uniqueRegId}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setIsQrExpanded(false)}
+                  style={{
+                    marginTop: '1.15rem',
+                    padding: '0.6rem 1.4rem',
+                    borderRadius: '6px',
+                    background: '#d32f2f',
+                    border: 'none',
+                    color: '#ffffff',
+                    fontFamily: 'var(--font-heading)',
+                    fontSize: '0.8rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.1em',
+                    textTransform: 'uppercase',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Close
+                </button>
               </div>
             )}
           </div>

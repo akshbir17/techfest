@@ -68,6 +68,10 @@ const CheckInPage = () => {
   const [checkedInLocalMap, setCheckedInLocalMap] = useState({});
   const [dbSyncWarning, setDbSyncWarning] = useState('');
   const [isSyncingList, setIsSyncingList] = useState(false);
+  const [showClearPrompt, setShowClearPrompt] = useState(false);
+  const [clearPinInput, setClearPinInput] = useState('');
+  const [clearError, setClearError] = useState('');
+  const [isClearingList, setIsClearingList] = useState(false);
   const [verifiedHistory, setVerifiedHistory] = useState(() => {
     try {
       const saved = localStorage.getItem('spectrum_verified_checkins');
@@ -389,6 +393,55 @@ const CheckInPage = () => {
     setIsUnlocked(false);
     setScanResult(null);
     setErrorMsg('');
+  };
+
+  const handleClearListConfirm = async (e) => {
+    e.preventDefault();
+    const cleanClearPin = String(clearPinInput || '').trim();
+    if (!cleanClearPin) {
+      setClearError('Please enter the Organizer Passkey.');
+      return;
+    }
+    setIsClearingList(true);
+    setClearError('');
+    try {
+      const res = await fetch('/api/checkin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clear_all', pin: cleanClearPin }),
+      });
+
+      if (isLocalhost && res.status === 404) {
+        if (cleanClearPin === 'mangoice') {
+          setVerifiedHistory([]);
+          setCheckedInLocalMap({});
+          localStorage.removeItem('spectrum_verified_checkins');
+          setShowClearPrompt(false);
+          setClearPinInput('');
+          return;
+        }
+        setClearError('Invalid Organizer Passkey.');
+        return;
+      }
+
+      const data = await res.json();
+      if (res.ok && data.cleared) {
+        setVerifiedHistory([]);
+        setCheckedInLocalMap({});
+        localStorage.removeItem('spectrum_verified_checkins');
+        setShowClearPrompt(false);
+        setClearPinInput('');
+        setScanResult((prev) =>
+          prev?.record ? { ...prev, record: { ...prev.record, checkedInAt: null } } : prev
+        );
+      } else {
+        setClearError(data.error || 'Invalid Organizer Passkey.');
+      }
+    } catch {
+      setClearError('Failed to clear list. Check connection and try again.');
+    } finally {
+      setIsClearingList(false);
+    }
   };
 
   const handleGenerateSampleQr = async () => {
@@ -1102,24 +1155,87 @@ const CheckInPage = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setVerifiedHistory([]);
-                  localStorage.removeItem('spectrum_verified_checkins');
+                  setShowClearPrompt((prev) => !prev);
+                  setClearError('');
+                  setClearPinInput('');
                 }}
                 style={{
-                  background: 'transparent',
-                  border: '1px solid rgba(244, 234, 204, 0.2)',
+                  background: showClearPrompt ? 'rgba(211, 47, 47, 0.16)' : 'transparent',
+                  border: showClearPrompt
+                    ? '1px solid rgba(211, 47, 47, 0.55)'
+                    : '1px solid rgba(244, 234, 204, 0.2)',
                   borderRadius: '4px',
-                  color: 'rgba(244, 234, 204, 0.65)',
+                  color: showClearPrompt ? '#ff8a8a' : 'rgba(244, 234, 204, 0.65)',
                   fontSize: '0.68rem',
                   padding: '0.25rem 0.55rem',
                   cursor: 'pointer',
                 }}
               >
-                Clear List
+                {showClearPrompt ? 'Cancel' : 'Clear List'}
               </button>
             )}
           </div>
         </div>
+
+        {showClearPrompt && (
+          <form
+            onSubmit={handleClearListConfirm}
+            style={{
+              marginBottom: '0.85rem',
+              padding: '0.75rem 0.9rem',
+              borderRadius: '8px',
+              background: 'rgba(211, 47, 47, 0.1)',
+              border: '1px solid rgba(211, 47, 47, 0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.55rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.76rem', color: '#f4eacc', fontWeight: 700 }}>
+              <Lock size={13} color="#d32f2f" />
+              <span>Enter Organizer Passkey to clear all checked-in records:</span>
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <input
+                type="password"
+                value={clearPinInput}
+                onChange={(e) => setClearPinInput(e.target.value)}
+                placeholder="Enter passkey"
+                autoFocus
+                style={{
+                  flex: '1 1 160px',
+                  padding: '0.5rem 0.7rem',
+                  borderRadius: '4px',
+                  background: 'rgba(0, 0, 0, 0.45)',
+                  border: '1px solid rgba(244, 234, 204, 0.22)',
+                  color: '#f4eacc',
+                  fontSize: '0.84rem',
+                  outline: 'none',
+                }}
+              />
+              <button
+                type="submit"
+                disabled={isClearingList}
+                style={{
+                  padding: '0.5rem 0.9rem',
+                  borderRadius: '4px',
+                  background: '#d32f2f',
+                  border: 'none',
+                  color: '#ffffff',
+                  fontFamily: 'var(--font-heading)',
+                  fontSize: '0.72rem',
+                  fontWeight: 800,
+                  letterSpacing: '0.08em',
+                  textTransform: 'uppercase',
+                  cursor: 'pointer',
+                }}
+              >
+                {isClearingList ? 'Clearing...' : 'Confirm Clear'}
+              </button>
+            </div>
+            {clearError && <div style={{ fontSize: '0.74rem', color: '#ff8a8a' }}>{clearError}</div>}
+          </form>
+        )}
 
         {dbSyncWarning && (
           <div
