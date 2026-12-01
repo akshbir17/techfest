@@ -23,6 +23,14 @@ const SPONSORS_LIST = [
     featured: true,
     fill: true,
   },
+  {
+    id: 'kdem',
+    name: 'Karnataka Digital Economy Mission',
+    category: 'Strategic Partner',
+    description: 'KDEM',
+    logo: '/sponsors/kdem.png',
+    featured: true,
+  },
 ];
 
 const SponsorsSection = ({ sponsors = SPONSORS_LIST }) => {
