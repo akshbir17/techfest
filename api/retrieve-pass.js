@@ -1,9 +1,7 @@
 import Razorpay from 'razorpay';
 import {
-  formatTeamMembers,
   formatUniqueRegId,
-  isTeamEventName,
-  postToSheetsWebhook,
+  syncRecordToSheets,
 } from './_lib/events.js';
 import {
   applyCors,
@@ -13,55 +11,6 @@ import {
   signPassToken,
   updateRegistrationSafe,
 } from './_lib/security.js';
-
-async function syncRecordToSheets(supabase, record, orderId, paymentId) {
-  const sheetsWebhookUrl = process.env.GOOGLE_SHEETS_WEBHOOK_URL;
-  const sheetsSecret = process.env.GOOGLE_SHEETS_WEBHOOK_SECRET || '';
-  if (!sheetsWebhookUrl || !record || record.synced_to_sheets) {
-    return Boolean(record?.synced_to_sheets);
-  }
-
-  try {
-    const eventName = record.event_name || 'Official Event';
-    const uniqueRegId = formatUniqueRegId(record.unique_id || record.id, eventName);
-    const rawTeamName = record.team_name || 'N/A';
-    const isTeamEvent = isTeamEventName(eventName, rawTeamName);
-    const membersFormatted = formatTeamMembers(record.team_members);
-
-    const payload = {
-      secret: sheetsSecret,
-      registration_id: uniqueRegId,
-      order_id: orderId || record.razorpay_order_id || record.id || 'N/A',
-      participant_name: record.participant_name || record.name || '',
-      email: record.email || '',
-      phone: record.phone || '',
-      college: record.college || 'N/A',
-      event_name: eventName,
-      theme: record.theme || 'General',
-      accommodation:
-        record.accommodation || (String(eventName).toLowerCase().includes('hackathon') ? 'Yes' : 'N/A'),
-      team_name: isTeamEvent ? String(rawTeamName).trim() : 'N/A',
-      team_members: isTeamEvent ? membersFormatted : 'N/A',
-      amount_paid: Number(record.amount || record.fee || 0),
-      razorpay_payment_id: paymentId || record.razorpay_payment_id || 'N/A',
-      payment_status: 'PAID',
-    };
-
-    const sheetResult = await postToSheetsWebhook(sheetsWebhookUrl, payload);
-    if (sheetResult.ok) {
-      if (supabase && record.id) {
-        await supabase
-          .from('registrations')
-          .update({ synced_to_sheets: true, updated_at: new Date().toISOString() })
-          .eq('id', record.id);
-      }
-      return true;
-    }
-  } catch (err) {
-    console.error('Sheets sync error during pass retrieval:', err?.message || err);
-  }
-  return false;
-}
 
 export default async function handler(req, res) {
   applyCors(req, res, 'POST, GET, OPTIONS');
@@ -174,6 +123,10 @@ export default async function handler(req, res) {
         } catch (rzpFetchErr) {
           console.warn('Razorpay order payments fetch error in retrieve-pass:', rzpFetchErr?.message);
         }
+      }
+
+      if (isPaid && !record.synced_to_sheets) {
+        await syncRecordToSheets(supabase, record, orderId, paymentId);
       }
 
       const eventName = record.event_name || 'Official Event';

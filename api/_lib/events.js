@@ -71,30 +71,102 @@ export function isTeamEventName(eventName, teamName) {
 }
 
 /**
- * Posts payload to Google Apps Script webhook and verifies logical success
- * (Apps Script returns HTTP 200 even when JSON contains { result: 'error' }).
+ * Posts payload to Google Apps Script webhook with timeout + automatic retry,
+ * and verifies logical success (Apps Script returns HTTP 200 even when JSON contains { result: 'error' }).
  */
-export async function postToSheetsWebhook(webhookUrl, payload) {
-  const response = await fetch(webhookUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-    redirect: 'follow',
-  });
+export async function postToSheetsWebhook(webhookUrl, payload, maxAttempts = 2) {
+  let lastResult = { ok: false, status: 0, error: 'Webhook call not attempted' };
 
-  const text = await response.text();
-  let parsed = null;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    parsed = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        redirect: 'follow',
+        signal: AbortSignal.timeout(9000),
+      });
+
+      const text = await response.text();
+      let parsed = null;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+
+      const ok = response.ok && Boolean(parsed && parsed.result === 'success');
+      lastResult = {
+        ok,
+        status: response.status,
+        error: parsed?.error || (!response.ok ? `HTTP ${response.status}` : null),
+      };
+      if (ok) return lastResult;
+    } catch (err) {
+      lastResult = { ok: false, status: 0, error: err?.message || 'Network/timeout error' };
+    }
+
+    if (attempt < maxAttempts) {
+      await new Promise((r) => setTimeout(r, 600));
+    }
   }
 
-  const ok = response.ok && Boolean(parsed && parsed.result === 'success');
-  return {
-    ok,
-    status: response.status,
-    error: parsed?.error || (!response.ok ? `HTTP ${response.status}` : null),
-  };
+  return lastResult;
+}
+
+/**
+ * Shared helper that builds the Google Sheets payload for a paid Supabase registration
+ * and marks synced_to_sheets = true once confirmed.
+ */
+export async function syncRecordToSheets(supabase, record, orderId, paymentId) {
+  const sheetsWebhookUrl = process.env.GOOGLE_SHEETS_WEBHOOK_URL;
+  const sheetsSecret = process.env.GOOGLE_SHEETS_WEBHOOK_SECRET || '';
+  if (!sheetsWebhookUrl || !record || record.synced_to_sheets) {
+    return Boolean(record?.synced_to_sheets);
+  }
+
+  try {
+    const eventName = record.event_name || 'Official Event';
+    const uniqueRegId = formatUniqueRegId(record.unique_id || record.id, eventName);
+    const rawTeamName = record.team_name || 'N/A';
+    const isTeamEvent = isTeamEventName(eventName, rawTeamName);
+    const membersFormatted = formatTeamMembers(record.team_members);
+
+    const payload = {
+      secret: sheetsSecret,
+      registration_id: uniqueRegId,
+      order_id: orderId || record.razorpay_order_id || record.id || 'N/A',
+      participant_name: record.participant_name || record.name || '',
+      email: record.email || '',
+      phone: record.phone || '',
+      college: record.college || 'N/A',
+      event_name: eventName,
+      theme: record.theme || 'General',
+      accommodation:
+        record.accommodation || (String(eventName).toLowerCase().includes('hackathon') ? 'Yes' : 'N/A'),
+      team_name: isTeamEvent ? String(rawTeamName).trim() : 'N/A',
+      team_members: isTeamEvent ? membersFormatted : 'N/A',
+      amount_paid: Number(record.amount || record.fee || 0),
+      razorpay_payment_id: paymentId || record.razorpay_payment_id || 'N/A',
+      payment_status: 'PAID',
+    };
+
+    const sheetResult = await postToSheetsWebhook(sheetsWebhookUrl, payload);
+    if (sheetResult.ok) {
+      if (supabase && record.id) {
+        await supabase
+          .from('registrations')
+          .update({ synced_to_sheets: true, updated_at: new Date().toISOString() })
+          .eq('id', record.id);
+      }
+      record.synced_to_sheets = true;
+      return true;
+    }
+    console.warn('Google Sheets sync error:', sheetResult.status, sheetResult.error);
+  } catch (err) {
+    console.error('Google Sheets sync exception:', err?.message || err);
+  }
+
+  return false;
 }
 
