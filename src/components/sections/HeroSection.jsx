@@ -139,6 +139,34 @@ const HeroSection = () => {
                 }}
               />
             </div>
+
+            {/* Karnataka Digital Economy Mission (KDEM) */}
+            <div
+              className="hero-organizer-badge"
+              style={{
+                background: '#ffffff',
+                borderRadius: '8px',
+                padding: '0.45rem 1rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '1px solid rgba(211, 47, 47, 0.45)',
+                boxShadow: '0 4px 16px rgba(0, 0, 0, 0.45), 0 0 12px rgba(211, 47, 47, 0.25)',
+                transition: 'all 0.25s ease',
+              }}
+            >
+              <img
+                src="/organizers/kdem.png"
+                alt="Karnataka Digital Economy Mission (KDEM) - Strategic Partner"
+                title="Karnataka Digital Economy Mission (KDEM)"
+                style={{
+                  height: 'clamp(44px, 5.8vw, 58px)',
+                  width: 'auto',
+                  objectFit: 'contain',
+                  display: 'block',
+                }}
+              />
+            </div>
           </div>
         </motion.div>
         
