@@ -1,4 +1,4 @@
-import { formatUniqueRegId } from './_lib/events.js';
+import { formatTeamMembers, formatUniqueRegId, postToSheetsWebhook } from './_lib/events.js';
 import {
   applyCors,
   checkRateLimit,
@@ -206,6 +206,7 @@ export default async function handler(req, res) {
 
     // Optional check-in timestamp persistence (does not break if checked_in_at column isn't added yet)
     let persistedInDb = false;
+    let sheetsSynced = false;
     if (action === 'mark_checkin' && isPaid && record.id) {
       const nowIso = new Date().toISOString();
       const { data: updated, error: updErr } = await supabase
@@ -221,12 +222,52 @@ export default async function handler(req, res) {
       } else {
         formatted.checkedInAt = formatted.checkedInAt || nowIso;
       }
+
+      // Sync check-in entry to dedicated "check in Spectrum 1.0" Google Sheet (completely separate from registrations sheet)
+      const checkinSheetsUrl = process.env.CHECKIN_SHEETS_WEBHOOK_URL;
+      const checkinSheetsSecret = process.env.CHECKIN_SHEETS_WEBHOOK_SECRET || '';
+      if (checkinSheetsUrl) {
+        try {
+          const istTime = new Date(formatted.checkedInAt).toLocaleString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          });
+          const sheetPayload = {
+            secret: checkinSheetsSecret,
+            checked_in_at: istTime,
+            checked_in_iso: formatted.checkedInAt,
+            registration_id: formatted.uniqueId,
+            team_name: formatted.teamName || 'N/A',
+            participant_name: formatted.participantName,
+            email: formatted.email,
+            phone: formatted.phone,
+            college: formatted.college || 'N/A',
+            event_name: formatted.eventName,
+            theme: formatted.theme || 'General',
+            accommodation: formatted.accommodation || 'N/A',
+            team_members: formatTeamMembers(formatted.teamMembers),
+            amount_paid: formatted.amount,
+            order_id: formatted.orderId || 'N/A',
+            razorpay_payment_id: formatted.paymentId || 'N/A',
+            status: 'CHECKED IN',
+          };
+          const sheetRes = await postToSheetsWebhook(checkinSheetsUrl, sheetPayload);
+          sheetsSynced = Boolean(sheetRes?.ok);
+          if (!sheetsSynced) {
+            console.warn('Check-in Google Sheets webhook error:', sheetRes?.status, sheetRes?.error);
+          }
+        } catch (sheetErr) {
+          console.error('Check-in Google Sheets sync exception:', sheetErr?.message || sheetErr);
+        }
+      }
     }
 
     return res.status(200).json({
       valid: isPaid,
       tokenVerified,
       persistedInDb,
+      sheetsSynced,
       record: formatted,
     });
   } catch (err) {
